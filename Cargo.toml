@@ -1,0 +1,12 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[profile.release]
+opt-level = 3
+
+[workspace.dependencies]
+derive_more = { version = "2.1.1", features = ["as_ref", "display"] }
+enum_common_fields = "0.8.0"
+regex = "1.13.2"
+thiserror = "2.0.18"

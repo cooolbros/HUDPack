@@ -1,0 +1,384 @@
+use std::fmt::Write;
+
+use thiserror::Error;
+
+use crate::{
+    core::de::error::SyntaxError,
+    formatter::{
+        EOL, Indentation, Node, Quotes, Span, Text, quote,
+        tokeniser::{FormatterToken, FormatterTokeniser},
+    },
+};
+
+#[derive(Debug)]
+pub struct Config {
+    eol: EOL,
+    indentation: Indentation,
+    tabs: isize,
+    quotes: Quotes,
+    insert_newline_before_objects: bool,
+    insert_open_brace_on_new_line: bool,
+    insert_final_newline: bool,
+}
+
+pub struct KeyValues(Vec<Node<KeyValue>>);
+
+pub struct KeyValue {
+    key: Span<Text>,
+    value: Value,
+    conditional: Option<String>,
+    comment: Option<String>,
+}
+
+pub enum Value {
+    String(Span<Text>),
+    KeyValues(KeyValues),
+}
+
+#[derive(Debug, Error)]
+#[error(transparent)]
+pub enum VDFSyntaxError {
+    SyntaxError(SyntaxError),
+    #[error("Unexpected token: {token:?}")]
+    UnexpectedToken {
+        token: FormatterToken,
+    },
+}
+
+impl From<SyntaxError> for VDFSyntaxError {
+    fn from(value: SyntaxError) -> Self {
+        VDFSyntaxError::SyntaxError(value)
+    }
+}
+
+impl From<FormatterToken> for VDFSyntaxError {
+    fn from(value: FormatterToken) -> Self {
+        VDFSyntaxError::UnexpectedToken { token: value }
+    }
+}
+
+pub fn parse(text: String) -> Result<KeyValues, VDFSyntaxError> {
+    fn parse_object(tokeniser: &mut FormatterTokeniser<VDFSyntaxError>, is_object: bool) -> Result<KeyValues, VDFSyntaxError> {
+        let mut nodes: Vec<Node<KeyValue>> = Vec::new();
+
+        loop {
+            match tokeniser.next() {
+                Some(token) => {
+                    match token? {
+                        FormatterToken::String(key) => {
+                            let value: Value;
+                            let conditional: Option<String>;
+                            let comment: Option<String>;
+
+                            // TODO allowMultilineString
+
+                            match tokeniser.next_token()? {
+                                FormatterToken::String(span) => {
+                                    value = Value::String(span);
+                                    // TODO fix tokeniser.conditional() skips newlines so tokeniser.comment() could read comment on next line
+                                    conditional = tokeniser.next_if_map(|token| {
+                                        match token {
+                                            FormatterToken::Conditional(span) => Ok(span.value),
+                                            token => Err(token),
+                                        }
+                                    });
+                                    comment = tokeniser.comment();
+                                }
+                                FormatterToken::OpenBrace(..) => {
+                                    value = Value::KeyValues(parse_object(tokeniser, true)?);
+                                    conditional = None;
+                                    comment = None;
+                                }
+                                FormatterToken::CloseBrace(span) => {
+                                    return Err(VDFSyntaxError::UnexpectedToken { token: FormatterToken::CloseBrace(span) });
+                                }
+                                FormatterToken::Conditional(span) => {
+                                    conditional = Some(span.value);
+                                    match tokeniser.next_token()? {
+                                        FormatterToken::String(span) => {
+                                            value = Value::String(span);
+                                            // TODO check why this doesnt read the next comment in js
+                                            comment = tokeniser.comment();
+                                        }
+                                        FormatterToken::OpenBrace(..) => {
+                                            value = Value::KeyValues(parse_object(tokeniser, true)?);
+                                            comment = None;
+                                        }
+                                        FormatterToken::Comment(span) => {
+                                            comment = Some(span.value);
+                                            match tokeniser.next_token()? {
+                                                FormatterToken::OpenBrace(..) => {
+                                                    value = Value::KeyValues(parse_object(tokeniser, true)?);
+                                                }
+                                                token => return Err(VDFSyntaxError::UnexpectedToken { token }),
+                                            }
+                                        }
+                                        FormatterToken::NewLine(..) => unreachable!(),
+                                        token => return Err(VDFSyntaxError::UnexpectedToken { token }),
+                                    }
+                                }
+                                FormatterToken::Comment(span) => {
+                                    comment = Some(span.value);
+                                    match tokeniser.next_token()? {
+                                        FormatterToken::OpenBrace(..) => {
+                                            value = Value::KeyValues(parse_object(tokeniser, true)?);
+                                            conditional = None;
+                                        }
+                                        token => return Err(VDFSyntaxError::UnexpectedToken { token }),
+                                    }
+                                }
+                                FormatterToken::NewLine(..) => unreachable!(),
+                            }
+
+                            nodes.push(Node::Value(KeyValue { key, value, conditional, comment }));
+                        }
+                        FormatterToken::CloseBrace(..) if is_object => break,
+                        FormatterToken::Comment(comment) => {
+                            nodes.push(Node::Comment(comment.value));
+                        }
+                        FormatterToken::NewLine(..) => continue,
+                        token => return Err(VDFSyntaxError::UnexpectedToken { token }),
+                    }
+                }
+                None => {
+                    if is_object {
+                        return Err(VDFSyntaxError::SyntaxError(SyntaxError::UnexpectedEOF { text: tokeniser.text.to_string() }));
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+
+        Ok(KeyValues(nodes))
+    }
+
+    let mut tokeniser = FormatterTokeniser::<VDFSyntaxError>::new(&text);
+    parse_object(&mut tokeniser, false)
+}
+
+pub fn stringify(key_values: KeyValues, config: Config) -> String {
+    fn stringify_object(text: &mut String, config: &Config, key_values: &KeyValues, depth: usize) {
+        if key_values.0.is_empty() {
+            return;
+        }
+
+        let last_index = key_values.0.len() - 1;
+
+        let longest_key_len = key_values
+            .0
+            .iter()
+            .filter_map(|node| {
+                match node {
+                    Node::Value(KeyValue { key, value: Value::String(_), .. }) => Some(config.quotes.len(&key.value)),
+                    _ => None,
+                }
+            })
+            .max()
+            .unwrap_or(0);
+
+        for (index, node) in key_values.0.iter().enumerate() {
+            match node {
+                Node::Comment(comment) => {
+                    // Insert NewLine before comment if all:
+                    // - config.insert_newline_before_objects == true
+                    // - The current node is not the first node
+                    // - The previous node is not a comment
+                    // - The next non-comment node has a value of KeyValues(..)
+                    //
+                    // Insert NewLine on behalf of next object, so that the comment is
+                    // printed immediately above object without NewLine and NewLine
+                    // is printed above block comment(s)
+                    if config.insert_newline_before_objects
+                        && index != 0
+                        && !matches!(key_values.0[index - 1], Node::Comment(..))
+                        && matches!(
+                            &key_values.0[index..].iter().find_map(|node| {
+                                match node {
+                                    Node::Comment(_) => None,
+                                    Node::Value(key_value) => Some(key_value),
+                                }
+                            }),
+                            Some(KeyValue { value: Value::KeyValues(..), .. })
+                        )
+                    {
+                        let _ = write!(text, "{}", config.eol);
+                    }
+
+                    // Indentation
+                    for _ in 0..depth {
+                        let _ = write!(text, "{}", config.indentation);
+                    }
+
+                    let _ = write!(text, "//{}", comment.trim_end());
+                }
+                Node::Value(key_value) => {
+                    match &key_value.value {
+                        Value::String(value) => {
+                            // Indentation
+                            for _ in 0..depth {
+                                let _ = write!(text, "{}", config.indentation);
+                            }
+
+                            // Key
+                            let quote_key = match config.quotes {
+                                Quotes::All => true,
+                                Quotes::Auto => quote(&key_value.key.value.string),
+                                Quotes::Preserve => key_value.key.value.quoted,
+                            };
+
+                            if quote_key {
+                                let _ = write!(text, "\"{}\"", key_value.key.value.string);
+                            } else {
+                                let _ = write!(text, "{}", key_value.key.value.string);
+                            }
+
+                            // Whitespace
+                            if config.tabs == -1 {
+                                let _ = write!(text, " ");
+                            } else {
+                                let config_tabs = config.tabs.max(0) as usize;
+                                let quotes_len = if quote_key { 2 } else { 0 };
+
+                                match config.indentation {
+                                    Indentation::Tabs => {
+                                        let mut tabs = 0;
+
+                                        // Floor the character length difference between the longest and current to get the tabs required
+                                        tabs += longest_key_len / 4 - (key_value.key.value.string.chars().count() + quotes_len) / 4;
+
+                                        // Add another tab to account for keys that are already a multiple of the tab size (such as "blue_active_xpos_minmode" for tab size 4), and prevent syntax error
+                                        tabs += 1;
+
+                                        // Add the configured tabs
+                                        tabs += config_tabs;
+
+                                        let _ = write!(text, "{}", "\t".repeat(tabs));
+                                    }
+                                    Indentation::Spaces { tab_size } => {
+                                        let mut spaces = 0;
+
+                                        // Round the longest key length up to the nearest multiple of the tab size (e.g. 4)
+                                        spaces += longest_key_len.next_multiple_of(tab_size);
+
+                                        // Add another tab to account for keys that are already a multiple of the tab size (such as "blue_active_xpos_minmode" for tab size 4), and prevent syntax error
+                                        spaces += tab_size;
+
+                                        // Subtract the current key length
+                                        spaces -= key_value.key.value.string.chars().count() + quotes_len;
+
+                                        // Add the configured tabs
+                                        spaces += config_tabs * tab_size;
+
+                                        let _ = write!(text, "{}", " ".repeat(spaces));
+                                    }
+                                }
+                            }
+
+                            // Value
+                            let quote_value = match config.quotes {
+                                Quotes::All => true,
+                                Quotes::Auto => quote(&value.value.string),
+                                Quotes::Preserve => value.value.quoted,
+                            };
+
+                            if quote_value {
+                                let _ = write!(text, "\"{}\"", value.value.string);
+                            } else {
+                                let _ = write!(text, "{}", value.value.string);
+                            }
+
+                            // Conditional
+                            if let Some(conditional) = &key_value.conditional {
+                                let _ = write!(text, " {}", conditional);
+                            }
+
+                            // Comment
+                            if let Some(comment) = &key_value.comment {
+                                let _ = write!(text, "{}//{}", config.indentation, comment.trim_end());
+                            }
+                        }
+                        Value::KeyValues(value) => {
+                            // NewLine
+                            if config.insert_newline_before_objects && index != 0 && matches!(key_values.0[index - 1], Node::Value(..)) {
+                                let _ = write!(text, "{}", config.eol);
+                            }
+
+                            // Indentation
+                            for _ in 0..depth {
+                                let _ = write!(text, "{}", config.indentation);
+                            }
+
+                            // Key
+                            let quote_key = match config.quotes {
+                                Quotes::All => true,
+                                Quotes::Auto => quote(&key_value.key.value.string),
+                                Quotes::Preserve => key_value.key.value.quoted,
+                            };
+
+                            if quote_key {
+                                let _ = write!(text, "\"{}\"", key_value.key.value.string);
+                            } else {
+                                let _ = write!(text, "{}", key_value.key.value.string);
+                            }
+
+                            // Conditional
+                            if let Some(conditional) = &key_value.conditional {
+                                let _ = write!(text, " {}", conditional);
+                            }
+
+                            // '{'
+                            if config.insert_open_brace_on_new_line {
+                                // Comment
+                                if let Some(comment) = &key_value.comment {
+                                    let _ = write!(text, "{}//{}", config.indentation, comment.trim_end());
+                                }
+
+                                // NewLine
+                                let _ = write!(text, "{}", config.eol);
+
+                                // Indentation
+                                for _ in 0..depth {
+                                    let _ = write!(text, "{}", config.indentation);
+                                }
+
+                                let _ = write!(text, "{{{}", config.eol);
+                            } else {
+                                let _ = write!(text, " {{");
+
+                                // Comment
+                                if let Some(comment) = &key_value.comment {
+                                    let _ = write!(text, "{}//{}", config.indentation, comment.trim_end());
+                                }
+
+                                // NewLine
+                                let _ = write!(text, "{}", config.eol);
+                            }
+
+                            // Value
+                            stringify_object(text, config, value, depth + 1);
+
+                            // '}'
+                            for _ in 0..depth {
+                                let _ = write!(text, "{}", config.indentation);
+                            }
+                            let _ = write!(text, "}}");
+                        }
+                    }
+                }
+            }
+
+            if depth != 0 || index != last_index || config.insert_final_newline {
+                let _ = write!(text, "{}", config.eol);
+            }
+        }
+    }
+
+    let mut text = String::new();
+    stringify_object(&mut text, &config, &key_values, 0);
+    text
+}
+
+pub fn format(text: String, config: Config) -> Result<String, VDFSyntaxError> {
+    Ok(stringify(parse(text)?, config))
+}

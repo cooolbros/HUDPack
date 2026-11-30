@@ -1,0 +1,200 @@
+use std::{iter::Peekable, str::Chars};
+
+use crate::{
+    core::de::error::SyntaxError,
+    formatter::{Span, Text},
+};
+
+#[derive(Debug)]
+pub enum FormatterToken {
+    String(Span<Text>),
+    OpenBrace(Span<()>),
+    CloseBrace(Span<()>),
+    Conditional(Span<String>),
+    Comment(Span<String>),
+    NewLine(Span<()>),
+}
+
+#[derive(Debug)]
+pub struct FormatterTokeniser<'text, E>
+where
+    E: From<SyntaxError> + From<FormatterToken>,
+{
+    pub text: &'text str,
+    chars: Peekable<Chars<'text>>,
+    index: usize,
+    peeked: Option<Option<Result<FormatterToken, E>>>,
+}
+
+impl<'text, E> Iterator for FormatterTokeniser<'text, E>
+where
+    E: From<SyntaxError> + From<FormatterToken>,
+{
+    type Item = Result<FormatterToken, E>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if let Some(token) = self.peeked.take() {
+            return token;
+        }
+
+        let char = loop {
+            match self.next_char()? {
+                // TODO check skipped whitespace chars
+                ' ' | '\t' | '\r' => continue,
+                char => break char,
+            }
+        };
+
+        Some(match char {
+            '\n' => {
+                let range = self.index - 1..self.index;
+                debug_assert_eq!("\n", &self.text[range.clone()]);
+                Ok(FormatterToken::NewLine(Span { value: (), range }))
+            }
+            '{' => {
+                let range = self.index - 1..self.index;
+                debug_assert_eq!("{", &self.text[range.clone()]);
+                Ok(FormatterToken::OpenBrace(Span { value: (), range }))
+            }
+            '}' => {
+                let range = self.index - 1..self.index;
+                debug_assert_eq!("}", &self.text[range.clone()]);
+                Ok(FormatterToken::CloseBrace(Span { value: (), range }))
+            }
+            '"' => {
+                let outer_start = self.index - 1;
+                let inner_start = self.index;
+                loop {
+                    match self.next_char() {
+                        Some('"') => break,
+                        Some(_) => continue,
+                        None => return Some(Err(E::from(SyntaxError::UnexpectedEOF { text: self.text.to_string() }))),
+                    }
+                }
+                let inner_end = self.index - 1;
+                let outer_end = self.index;
+                Ok(FormatterToken::String(Span {
+                    value: Text { string: self.text[inner_start..inner_end].to_string(), quoted: true },
+                    range: outer_start..outer_end,
+                }))
+            }
+            '[' => {
+                let start = self.index - 1;
+                loop {
+                    match self.next_char() {
+                        Some(']') => break,
+                        Some(_) => continue,
+                        // TODO \r \n is an error
+                        None => return Some(Err(E::from(SyntaxError::UnexpectedEOF { text: self.text.to_string() }))),
+                    }
+                }
+                let end = self.index;
+                Ok(FormatterToken::Conditional(Span { value: self.text[start..end].to_string(), range: start..end }))
+            }
+            '/' if matches!(self.chars.peek(), Some('/')) => {
+                self.next_char();
+                let start = self.index;
+                while let Some(char) = self.next_char() {
+                    match char {
+                        '\r' | '\n' => break,
+                        _ => continue,
+                    }
+                }
+                let end = self.index;
+                debug_assert_eq!("//", &self.text[start - 2..start]);
+                Ok(FormatterToken::Comment(Span { value: self.text[start..end].to_string(), range: start..end }))
+            }
+            _ => {
+                let start = self.index - 1;
+                while let Some(char) = self.chars.peek() {
+                    match char {
+                        ' ' | '\t' | '\r' | '\n' | '"' | '{' | '}' => break,
+                        _ => {
+                            self.next_char();
+                        }
+                    }
+                }
+                let end = self.index;
+                Ok(FormatterToken::String(Span { value: Text { string: self.text[start..end].to_string(), quoted: false }, range: start..end }))
+            }
+        })
+    }
+}
+
+impl<'text, E> FormatterTokeniser<'text, E>
+where
+    E: From<SyntaxError> + From<FormatterToken>,
+{
+    pub fn new(text: &'text str) -> Self {
+        FormatterTokeniser { text, chars: text.chars().peekable(), index: 0, peeked: None }
+    }
+
+    fn next_char(&mut self) -> Option<char> {
+        let char = self.chars.next()?;
+        self.index += char.len_utf8();
+        Some(char)
+    }
+
+    pub fn next_if_map<R>(&mut self, f: impl FnOnce(FormatterToken) -> Result<R, FormatterToken>) -> Option<R> {
+        match self.peeked.take().unwrap_or_else(|| self.next()) {
+            Some(Ok(token)) => {
+                match f(token) {
+                    Ok(value) => Some(value),
+                    Err(token) => {
+                        self.peeked.replace(Some(Ok(token)));
+                        None
+                    }
+                }
+            }
+            token => {
+                self.peeked.replace(token);
+                None
+            }
+        }
+    }
+
+    pub fn next_token(&mut self) -> Result<FormatterToken, E> {
+        self.find_map(|token| {
+            match token {
+                Ok(FormatterToken::NewLine(..)) => None,
+                Ok(token) => Some(Ok(token)),
+                Err(err) => Some(Err(err)),
+            }
+        })
+        .ok_or(SyntaxError::UnexpectedEOF { text: self.text.to_string() })?
+    }
+
+    pub fn next_string(&mut self) -> Result<Span<Text>, E> {
+        match self.next_token()? {
+            FormatterToken::String(span) => Ok(span),
+            token => Err(E::from(token)),
+        }
+    }
+
+    pub fn conditional(&mut self) -> Option<String> {
+        loop {
+            let conditional = self.next_if_map(|token| {
+                match token {
+                    FormatterToken::Conditional(conditional) => Ok(Some(conditional)),
+                    FormatterToken::NewLine(..) => Ok(None),
+                    token => Err(token),
+                }
+            });
+
+            match conditional {
+                Some(Some(conditional)) => return Some(conditional.value),
+                Some(None) => continue,
+                None => return None,
+            }
+        }
+    }
+
+    pub fn comment(&mut self) -> Option<String> {
+        self.next_if_map(|token| {
+            match token {
+                FormatterToken::Comment(comment) => Ok(comment.value),
+                token => Err(token),
+            }
+        })
+    }
+}
