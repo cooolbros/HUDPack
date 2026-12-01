@@ -39,7 +39,7 @@ where
 
         let char = loop {
             match self.next_char()? {
-                // TODO check skipped whitespace chars
+                // '\v' | '\f'
                 ' ' | '\t' | '\r' => continue,
                 char => break char,
             }
@@ -67,6 +67,12 @@ where
                 loop {
                     match self.next_char() {
                         Some('"') => break,
+                        Some('\\') => {
+                            if let None = self.next_char() {
+                                return Some(Err(E::from(SyntaxError::UnexpectedEOF { text: self.text.to_string() })));
+                            }
+                        }
+                        Some('\n') => return Some(Err(E::from(SyntaxError::UnexpectedChar { text: self.text.to_string(), unexpected: '\n' }))),
                         Some(_) => continue,
                         None => return Some(Err(E::from(SyntaxError::UnexpectedEOF { text: self.text.to_string() }))),
                     }
@@ -83,8 +89,8 @@ where
                 loop {
                     match self.next_char() {
                         Some(']') => break,
+                        Some('\n') => return Some(Err(E::from(SyntaxError::UnexpectedChar { text: self.text.to_string(), unexpected: '\n' }))),
                         Some(_) => continue,
-                        // TODO \r \n is an error
                         None => return Some(Err(E::from(SyntaxError::UnexpectedEOF { text: self.text.to_string() }))),
                     }
                 }
