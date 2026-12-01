@@ -118,7 +118,22 @@ impl From<FormatterToken> for HUDAnimationsSyntaxError {
 pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
     fn next_float<'text>(tokeniser: &mut FormatterTokeniser<'text, HUDAnimationsSyntaxError>) -> Result<Span<Float>, HUDAnimationsSyntaxError> {
         let span = tokeniser.next_string()?;
-        // string.parse::<f32>()?;
+
+        let mut result = String::with_capacity(span.value.string.len());
+        let mut seen = false;
+
+        for char in span.value.string.chars() {
+            if char == '.' {
+                if !seen {
+                    result.push(char);
+                    seen = true;
+                }
+            } else {
+                result.push(char);
+            }
+        }
+
+        span.value.string.parse::<f32>()?;
         Ok(Span { value: Float(span.value), range: span.range })
     }
 
