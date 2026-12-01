@@ -16,15 +16,15 @@ use crate::{
 
 #[derive(Debug)]
 pub struct Config {
-    eol: EOL,
-    indentation: Indentation,
-    tabs: isize,
-    quotes: Quotes,
-    layout_scope: LayoutScope,
-    fix_unknown_interpolator: bool,
-    insert_open_brace_on_new_line: bool,
-    insert_new_line_after_event: bool,
-    insert_final_newline: bool,
+    pub eol: EOL,
+    pub indentation: Indentation,
+    pub tabs: isize,
+    pub quotes: Quotes,
+    pub layout_scope: LayoutScope,
+    pub fix_unknown_interpolator: bool,
+    pub insert_open_brace_on_new_line: bool,
+    pub insert_new_line_after_event: bool,
+    pub insert_final_newline: bool,
 }
 
 #[derive(Debug, Default)]
