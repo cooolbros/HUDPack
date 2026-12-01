@@ -19,7 +19,7 @@ use crate::{
 pub struct Config {
     pub eol: EOL,
     pub indentation: Indentation,
-    pub tabs: isize,
+    pub tabs: i8,
     pub quotes: Quotes,
     pub layout_scope: LayoutScope,
     pub fix_unknown_interpolator: bool,

@@ -15,7 +15,7 @@ use crate::{
 pub struct Config {
     pub eol: EOL,
     pub indentation: Indentation,
-    pub tabs: isize,
+    pub tabs: i8,
     pub quotes: Quotes,
     pub insert_newline_before_objects: bool,
     pub insert_open_brace_on_new_line: bool,
