@@ -68,7 +68,7 @@ pub fn parse(text: String) -> Result<KeyValues, VDFSyntaxError> {
                     match token? {
                         FormatterToken::String(key) => {
                             let value: Value;
-                            let conditional: Option<String>;
+                            let mut conditional: Option<String>;
                             let comment: Option<String>;
 
                             // TODO allowMultilineString
@@ -99,6 +99,7 @@ pub fn parse(text: String) -> Result<KeyValues, VDFSyntaxError> {
                                         FormatterToken::String(span) => {
                                             value = Value::String(span);
                                             // TODO check why this doesnt read the next comment in js
+                                            conditional = tokeniser.conditional().or(conditional);
                                             comment = tokeniser.comment();
                                         }
                                         FormatterToken::OpenBrace(..) => {
