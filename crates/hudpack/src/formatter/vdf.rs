@@ -76,7 +76,9 @@ pub fn parse(text: String) -> Result<KeyValues, VDFSyntaxError> {
                             match tokeniser.next_token()? {
                                 FormatterToken::String(span) => {
                                     value = Value::String(span);
-                                    // TODO fix tokeniser.conditional() skips newlines so tokeniser.comment() could read comment on next line
+                                    // This should cause SyntaxError if conditional is on next line,
+                                    // do not consume FormatterToken::NewLine tokens or
+                                    // comment on next line will be attached to this node
                                     conditional = tokeniser.next_if_map(|token| {
                                         match token {
                                             FormatterToken::Conditional(span) => Ok(span.value),
