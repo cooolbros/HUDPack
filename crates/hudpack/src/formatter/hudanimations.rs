@@ -358,7 +358,7 @@ pub fn stringify(hud_animations: HUDAnimations, config: Config) -> String {
                     state.i += 1;
                 }
 
-                let mut state = State { config: &config, key_lengths: &mut key_lengths, i: 0 };
+                let mut state = State { config, key_lengths: &mut key_lengths, i: 0 };
 
                 match animation {
                     Animation::Animate { keyword, element, property, value, interpolator, delay, duration, .. } => {
