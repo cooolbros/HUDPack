@@ -32,6 +32,7 @@ impl AsRef<Text> for Text {
 }
 
 #[derive(Debug, Display)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify, serde::Deserialize), serde(rename_all = "lowercase"))]
 pub enum EOL {
     #[display("\n")]
     LF,
@@ -40,6 +41,7 @@ pub enum EOL {
 }
 
 #[derive(Debug, Default)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify, serde::Deserialize))]
 pub enum Indentation {
     #[default]
     Tabs,
@@ -64,6 +66,7 @@ impl Display for Indentation {
 }
 
 #[derive(Debug, Default)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify, serde::Deserialize), serde(rename_all = "lowercase"))]
 pub enum Quotes {
     #[default]
     All,

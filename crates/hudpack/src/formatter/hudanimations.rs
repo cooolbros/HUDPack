@@ -15,6 +15,7 @@ use crate::{
 };
 
 #[derive(Debug)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify, serde::Deserialize), tsify(rename = "HUDAnimationsConfig"), serde(rename_all = "camelCase"))]
 pub struct Config {
     pub eol: EOL,
     pub indentation: Indentation,
@@ -28,6 +29,7 @@ pub struct Config {
 }
 
 #[derive(Debug, Default)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify, serde::Deserialize), serde(rename_all = "lowercase"))]
 pub enum LayoutScope {
     #[default]
     Event,

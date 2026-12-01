@@ -11,6 +11,7 @@ use crate::{
 };
 
 #[derive(Debug)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify, serde::Deserialize), tsify(rename = "VDFConfig"), serde(rename_all = "camelCase"))]
 pub struct Config {
     pub eol: EOL,
     pub indentation: Indentation,
