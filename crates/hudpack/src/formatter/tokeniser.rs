@@ -68,7 +68,7 @@ where
                     match self.next_char() {
                         Some('"') => break,
                         Some('\\') => {
-                            if let None = self.next_char() {
+                            if self.next_char().is_none() {
                                 return Some(Err(E::from(SyntaxError::UnexpectedEOF { text: self.text.to_string() })));
                             }
                         }
