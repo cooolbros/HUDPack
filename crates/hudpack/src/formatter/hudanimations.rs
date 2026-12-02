@@ -155,10 +155,10 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                 let name = tokeniser.next_string()?;
 
                 // Conditional
-                let conditional = tokeniser.conditional();
+                let conditional = tokeniser.conditional(true);
 
                 // Comment
-                let comment = tokeniser.comment();
+                let comment = tokeniser.comment(true);
 
                 // '{'
                 let open_brace = tokeniser.next_token()?;
@@ -198,8 +198,8 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                                         },
                                         delay: next_float(&mut tokeniser)?,
                                         duration: next_float(&mut tokeniser)?,
-                                        conditional: tokeniser.conditional(),
-                                        comment: tokeniser.comment(),
+                                        conditional: tokeniser.conditional(false),
+                                        comment: tokeniser.comment(false),
                                     }
                                 }
                                 "runevent" => {
@@ -207,8 +207,8 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                                         keyword: command,
                                         event: tokeniser.next_string()?,
                                         delay: next_float(&mut tokeniser)?,
-                                        conditional: tokeniser.conditional(),
-                                        comment: tokeniser.comment(),
+                                        conditional: tokeniser.conditional(false),
+                                        comment: tokeniser.comment(false),
                                     }
                                 }
                                 "stopevent" => {
@@ -216,8 +216,8 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                                         keyword: command,
                                         event: tokeniser.next_string()?,
                                         delay: next_float(&mut tokeniser)?,
-                                        conditional: tokeniser.conditional(),
-                                        comment: tokeniser.comment(),
+                                        conditional: tokeniser.conditional(false),
+                                        comment: tokeniser.comment(false),
                                     }
                                 }
                                 "setvisible" => {
@@ -226,8 +226,8 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                                         element: tokeniser.next_string()?,
                                         visible: next_bit(&mut tokeniser)?,
                                         delay: next_float(&mut tokeniser)?,
-                                        conditional: tokeniser.conditional(),
-                                        comment: tokeniser.comment(),
+                                        conditional: tokeniser.conditional(false),
+                                        comment: tokeniser.comment(false),
                                     }
                                 }
                                 "firecommand" => {
@@ -235,8 +235,8 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                                         keyword: command,
                                         delay: next_float(&mut tokeniser)?,
                                         command: tokeniser.next_string()?,
-                                        conditional: tokeniser.conditional(),
-                                        comment: tokeniser.comment(),
+                                        conditional: tokeniser.conditional(false),
+                                        comment: tokeniser.comment(false),
                                     }
                                 }
                                 "runeventchild" => {
@@ -245,8 +245,8 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                                         element: tokeniser.next_string()?,
                                         event: tokeniser.next_string()?,
                                         delay: next_float(&mut tokeniser)?,
-                                        conditional: tokeniser.conditional(),
-                                        comment: tokeniser.comment(),
+                                        conditional: tokeniser.conditional(false),
+                                        comment: tokeniser.comment(false),
                                     }
                                 }
                                 "setinputenabled" => {
@@ -255,8 +255,8 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                                         element: tokeniser.next_string()?,
                                         enabled: next_bit(&mut tokeniser)?,
                                         delay: next_float(&mut tokeniser)?,
-                                        conditional: tokeniser.conditional(),
-                                        comment: tokeniser.comment(),
+                                        conditional: tokeniser.conditional(false),
+                                        comment: tokeniser.comment(false),
                                     }
                                 }
                                 "playsound" => {
@@ -264,8 +264,8 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                                         keyword: command,
                                         delay: next_float(&mut tokeniser)?,
                                         sound: tokeniser.next_string()?,
-                                        conditional: tokeniser.conditional(),
-                                        comment: tokeniser.comment(),
+                                        conditional: tokeniser.conditional(false),
+                                        comment: tokeniser.comment(false),
                                     }
                                 }
                                 "stoppanelanimations" => {
@@ -273,8 +273,8 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                                         keyword: command,
                                         element: tokeniser.next_string()?,
                                         delay: next_float(&mut tokeniser)?,
-                                        conditional: tokeniser.conditional(),
-                                        comment: tokeniser.comment(),
+                                        conditional: tokeniser.conditional(false),
+                                        comment: tokeniser.comment(false),
                                     }
                                 }
                                 "stopanimation" => {
@@ -283,8 +283,8 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                                         element: tokeniser.next_string()?,
                                         property: tokeniser.next_string()?,
                                         delay: next_float(&mut tokeniser)?,
-                                        conditional: tokeniser.conditional(),
-                                        comment: tokeniser.comment(),
+                                        conditional: tokeniser.conditional(false),
+                                        comment: tokeniser.comment(false),
                                     }
                                 }
                                 "setfont" => {
@@ -294,8 +294,8 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                                         property: tokeniser.next_string()?,
                                         font: tokeniser.next_string()?,
                                         delay: next_float(&mut tokeniser)?,
-                                        conditional: tokeniser.conditional(),
-                                        comment: tokeniser.comment(),
+                                        conditional: tokeniser.conditional(false),
+                                        comment: tokeniser.comment(false),
                                     }
                                 }
                                 "settexture" => {
@@ -305,8 +305,8 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                                         property: tokeniser.next_string()?,
                                         texture: tokeniser.next_string()?,
                                         delay: next_float(&mut tokeniser)?,
-                                        conditional: tokeniser.conditional(),
-                                        comment: tokeniser.comment(),
+                                        conditional: tokeniser.conditional(false),
+                                        comment: tokeniser.comment(false),
                                     }
                                 }
                                 "setstring" => {
@@ -316,8 +316,8 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                                         property: tokeniser.next_string()?,
                                         string: tokeniser.next_string()?,
                                         delay: next_float(&mut tokeniser)?,
-                                        conditional: tokeniser.conditional(),
-                                        comment: tokeniser.comment(),
+                                        conditional: tokeniser.conditional(false),
+                                        comment: tokeniser.comment(false),
                                     }
                                 }
                                 _ => return Err(HUDAnimationsSyntaxError::UnexpectedToken { token: FormatterToken::String(command) }),

@@ -79,13 +79,8 @@ pub fn parse(text: String) -> Result<KeyValues, VDFSyntaxError> {
                                     // This should cause SyntaxError if conditional is on next line,
                                     // do not consume FormatterToken::NewLine tokens or
                                     // comment on next line will be attached to this node
-                                    conditional = tokeniser.next_if_map(|token| {
-                                        match token {
-                                            FormatterToken::Conditional(span) => Ok(span.value),
-                                            token => Err(token),
-                                        }
-                                    });
-                                    comment = tokeniser.comment();
+                                    conditional = tokeniser.conditional(false);
+                                    comment = tokeniser.comment(false);
                                 }
                                 FormatterToken::OpenBrace(..) => {
                                     value = Value::KeyValues(parse_object(tokeniser, true)?);
@@ -100,9 +95,8 @@ pub fn parse(text: String) -> Result<KeyValues, VDFSyntaxError> {
                                     match tokeniser.next_token()? {
                                         FormatterToken::String(span) => {
                                             value = Value::String(span);
-                                            // TODO check why this doesnt read the next comment in js
-                                            conditional = tokeniser.conditional().or(conditional);
-                                            comment = tokeniser.comment();
+                                            conditional = tokeniser.conditional(false).or(conditional);
+                                            comment = tokeniser.comment(false);
                                         }
                                         FormatterToken::OpenBrace(..) => {
                                             value = Value::KeyValues(parse_object(tokeniser, true)?);

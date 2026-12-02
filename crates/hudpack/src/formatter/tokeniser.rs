@@ -177,12 +177,12 @@ where
         }
     }
 
-    pub fn conditional(&mut self) -> Option<String> {
+    pub fn conditional(&mut self, skip_newlines: bool) -> Option<String> {
         loop {
             let conditional = self.next_if_map(|token| {
                 match token {
                     FormatterToken::Conditional(conditional) => Ok(Some(conditional)),
-                    FormatterToken::NewLine(..) => Ok(None),
+                    FormatterToken::NewLine(..) if skip_newlines => Ok(None),
                     token => Err(token),
                 }
             });
@@ -195,12 +195,21 @@ where
         }
     }
 
-    pub fn comment(&mut self) -> Option<String> {
-        self.next_if_map(|token| {
-            match token {
-                FormatterToken::Comment(comment) => Ok(comment.value),
-                token => Err(token),
+    pub fn comment(&mut self, skip_newlines: bool) -> Option<String> {
+        loop {
+            let comment = self.next_if_map(|token| {
+                match token {
+                    FormatterToken::Comment(comment) => Ok(Some(comment)),
+                    FormatterToken::NewLine(..) if skip_newlines => Ok(None),
+                    token => Err(token),
+                }
+            });
+
+            match comment {
+                Some(Some(comment)) => return Some(comment.value),
+                Some(None) => continue,
+                None => return None,
             }
-        })
+        }
     }
 }
