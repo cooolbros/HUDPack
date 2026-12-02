@@ -403,6 +403,6 @@ pub fn stringify(key_values: KeyValues, config: FormatConfig) -> String {
     text
 }
 
-pub fn format(text: String, parser_config: ParseConfig, config: FormatConfig) -> Result<String, VDFSyntaxError> {
-    Ok(stringify(parse(text, parser_config)?, config))
+pub fn format(text: String, parse_config: ParseConfig, config: FormatConfig) -> Result<String, VDFSyntaxError> {
+    Ok(stringify(parse(text, parse_config)?, config))
 }
