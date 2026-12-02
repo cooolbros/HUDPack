@@ -15,8 +15,8 @@ use crate::{
 };
 
 #[derive(Debug)]
-#[cfg_attr(feature = "wasm", derive(tsify::Tsify, serde::Deserialize), tsify(rename = "HUDAnimationsConfig"), serde(rename_all = "camelCase"))]
-pub struct Config {
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify, serde::Deserialize), tsify(rename = "HUDAnimationsFormatConfig"), serde(rename_all = "camelCase"))]
+pub struct FormatConfig {
     pub eol: EOL,
     pub indentation: Indentation,
     pub tabs: i8,
@@ -345,8 +345,8 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
     Ok(HUDAnimations(nodes))
 }
 
-pub fn stringify(hud_animations: HUDAnimations, config: Config) -> String {
-    fn event_key_lengths(event: &Event, config: &Config) -> [usize; 16] {
+pub fn stringify(hud_animations: HUDAnimations, config: FormatConfig) -> String {
+    fn event_key_lengths(event: &Event, config: &FormatConfig) -> [usize; 16] {
         event
             .animations
             .iter()
@@ -358,7 +358,7 @@ pub fn stringify(hud_animations: HUDAnimations, config: Config) -> String {
             })
             .fold([0; 16], |mut key_lengths, animation| {
                 struct State<'a> {
-                    config: &'a Config,
+                    config: &'a FormatConfig,
                     key_lengths: &'a mut [usize; 16],
                     i: usize,
                 }
@@ -596,7 +596,7 @@ pub fn stringify(hud_animations: HUDAnimations, config: Config) -> String {
                         }
                         Node::Value(animation) => {
                             struct State<'a> {
-                                config: &'a Config,
+                                config: &'a FormatConfig,
                                 text: &'a mut String,
                                 key_lengths: &'a [usize; 16],
                                 line_len: usize,
@@ -812,6 +812,6 @@ pub fn stringify(hud_animations: HUDAnimations, config: Config) -> String {
     text
 }
 
-pub fn format(text: String, config: Config) -> Result<String, HUDAnimationsSyntaxError> {
+pub fn format(text: String, config: FormatConfig) -> Result<String, HUDAnimationsSyntaxError> {
     Ok(stringify(parse(text)?, config))
 }

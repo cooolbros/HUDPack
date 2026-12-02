@@ -22,6 +22,7 @@ where
 {
     pub text: &'text str,
     chars: Peekable<Chars<'text>>,
+    pub allow_multiline_string: bool,
     index: usize,
     peeked: Option<Option<Result<FormatterToken, E>>>,
 }
@@ -72,7 +73,9 @@ where
                                 return Some(Err(E::from(SyntaxError::UnexpectedEOF { text: self.text.to_string() })));
                             }
                         }
-                        Some('\n') => return Some(Err(E::from(SyntaxError::UnexpectedChar { text: self.text.to_string(), unexpected: '\n' }))),
+                        Some('\n') if !self.allow_multiline_string => {
+                            return Some(Err(E::from(SyntaxError::UnexpectedChar { text: self.text.to_string(), unexpected: '\n' })));
+                        }
                         Some(_) => continue,
                         None => return Some(Err(E::from(SyntaxError::UnexpectedEOF { text: self.text.to_string() }))),
                     }
@@ -132,7 +135,7 @@ where
     E: From<SyntaxError> + From<FormatterToken>,
 {
     pub fn new(text: &'text str) -> Self {
-        FormatterTokeniser { text, chars: text.chars().peekable(), index: 0, peeked: None }
+        FormatterTokeniser { text, chars: text.chars().peekable(), allow_multiline_string: false, index: 0, peeked: None }
     }
 
     fn next_char(&mut self) -> Option<char> {

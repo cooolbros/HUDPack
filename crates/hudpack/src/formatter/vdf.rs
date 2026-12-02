@@ -1,6 +1,7 @@
-use std::fmt::Write;
+use std::{collections::HashSet, fmt::Write};
 
 use thiserror::Error;
+use unicase::UniCase;
 
 use crate::{
     core::de::error::SyntaxError,
@@ -11,8 +12,21 @@ use crate::{
 };
 
 #[derive(Debug)]
-#[cfg_attr(feature = "wasm", derive(tsify::Tsify, serde::Deserialize), tsify(rename = "VDFConfig"), serde(rename_all = "camelCase"))]
-pub struct Config {
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify, serde::Deserialize), tsify(rename = "VDFParseConfig"), serde(rename_all = "camelCase"))]
+pub struct ParseConfig {
+    pub multiline_values: MultilineValues,
+}
+
+#[derive(Debug)]
+pub enum MultilineValues {
+    All,
+    None,
+    Keys(HashSet<UniCase<&'static str>>),
+}
+
+#[derive(Debug)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify, serde::Deserialize), tsify(rename = "VDFFormatConfig"), serde(rename_all = "camelCase"))]
+pub struct FormatConfig {
     pub eol: EOL,
     pub indentation: Indentation,
     pub tabs: i8,
@@ -58,11 +72,12 @@ impl From<FormatterToken> for VDFSyntaxError {
     }
 }
 
-pub fn parse(text: String) -> Result<KeyValues, VDFSyntaxError> {
-    fn parse_object(tokeniser: &mut FormatterTokeniser<VDFSyntaxError>, is_object: bool) -> Result<KeyValues, VDFSyntaxError> {
+pub fn parse(text: String, config: ParseConfig) -> Result<KeyValues, VDFSyntaxError> {
+    fn parse_object(tokeniser: &mut FormatterTokeniser<VDFSyntaxError>, config: &ParseConfig, is_object: bool) -> Result<KeyValues, VDFSyntaxError> {
         let mut nodes: Vec<Node<KeyValue>> = Vec::new();
 
         loop {
+            tokeniser.allow_multiline_string = false;
             match tokeniser.next() {
                 Some(token) => {
                     match token? {
@@ -71,7 +86,11 @@ pub fn parse(text: String) -> Result<KeyValues, VDFSyntaxError> {
                             let mut conditional: Option<String>;
                             let comment: Option<String>;
 
-                            // TODO allowMultilineString
+                            tokeniser.allow_multiline_string = match &config.multiline_values {
+                                MultilineValues::All => true,
+                                MultilineValues::None => false,
+                                MultilineValues::Keys(keys) => keys.contains(&UniCase::new(&key.value.string)),
+                            };
 
                             match tokeniser.next_token()? {
                                 FormatterToken::String(span) => {
@@ -83,7 +102,7 @@ pub fn parse(text: String) -> Result<KeyValues, VDFSyntaxError> {
                                     comment = tokeniser.comment(false);
                                 }
                                 FormatterToken::OpenBrace(..) => {
-                                    value = Value::KeyValues(parse_object(tokeniser, true)?);
+                                    value = Value::KeyValues(parse_object(tokeniser, config, true)?);
                                     conditional = None;
                                     comment = None;
                                 }
@@ -99,14 +118,14 @@ pub fn parse(text: String) -> Result<KeyValues, VDFSyntaxError> {
                                             comment = tokeniser.comment(false);
                                         }
                                         FormatterToken::OpenBrace(..) => {
-                                            value = Value::KeyValues(parse_object(tokeniser, true)?);
+                                            value = Value::KeyValues(parse_object(tokeniser, config, true)?);
                                             comment = None;
                                         }
                                         FormatterToken::Comment(span) => {
                                             comment = Some(span.value);
                                             match tokeniser.next_token()? {
                                                 FormatterToken::OpenBrace(..) => {
-                                                    value = Value::KeyValues(parse_object(tokeniser, true)?);
+                                                    value = Value::KeyValues(parse_object(tokeniser, config, true)?);
                                                 }
                                                 token => return Err(VDFSyntaxError::UnexpectedToken { token }),
                                             }
@@ -119,7 +138,7 @@ pub fn parse(text: String) -> Result<KeyValues, VDFSyntaxError> {
                                     comment = Some(span.value);
                                     match tokeniser.next_token()? {
                                         FormatterToken::OpenBrace(..) => {
-                                            value = Value::KeyValues(parse_object(tokeniser, true)?);
+                                            value = Value::KeyValues(parse_object(tokeniser, config, true)?);
                                             conditional = None;
                                         }
                                         token => return Err(VDFSyntaxError::UnexpectedToken { token }),
@@ -152,11 +171,11 @@ pub fn parse(text: String) -> Result<KeyValues, VDFSyntaxError> {
     }
 
     let mut tokeniser = FormatterTokeniser::<VDFSyntaxError>::new(&text);
-    parse_object(&mut tokeniser, false)
+    parse_object(&mut tokeniser, &config, false)
 }
 
-pub fn stringify(key_values: KeyValues, config: Config) -> String {
-    fn stringify_object(text: &mut String, config: &Config, key_values: &KeyValues, depth: usize) {
+pub fn stringify(key_values: KeyValues, config: FormatConfig) -> String {
+    fn stringify_object(text: &mut String, config: &FormatConfig, key_values: &KeyValues, depth: usize) {
         if key_values.0.is_empty() {
             return;
         }
@@ -384,6 +403,6 @@ pub fn stringify(key_values: KeyValues, config: Config) -> String {
     text
 }
 
-pub fn format(text: String, config: Config) -> Result<String, VDFSyntaxError> {
-    Ok(stringify(parse(text)?, config))
+pub fn format(text: String, parser_config: ParseConfig, config: FormatConfig) -> Result<String, VDFSyntaxError> {
+    Ok(stringify(parse(text, parser_config)?, config))
 }
