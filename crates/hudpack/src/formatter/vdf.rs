@@ -213,6 +213,13 @@ pub fn stringify(key_values: KeyValues, config: Config) -> String {
                 Node::Value(key_value) => {
                     match &key_value.value {
                         Value::String(value) => {
+                            if config.insert_newline_before_objects
+                                && index != 0
+                                && matches!(key_values.0[index - 1], Node::Value(KeyValue { value: Value::KeyValues(..), .. }))
+                            {
+                                let _ = write!(text, "{}", config.eol);
+                            }
+
                             // Indentation
                             for _ in 0..depth {
                                 let _ = write!(text, "{}", config.indentation);
