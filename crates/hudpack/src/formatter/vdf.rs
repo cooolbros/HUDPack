@@ -17,7 +17,7 @@ pub struct ParseConfig {
 }
 
 #[derive(Debug)]
-#[cfg_attr(feature = "wasm", derive(tsify::Tsify, serde::Deserialize))]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify, serde::Deserialize), serde(rename_all = "lowercase"))]
 pub enum MultilineValues {
     All,
     None,
