@@ -10,7 +10,6 @@ regex = { workspace = true }
 serde = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tsify = { workspace = true, optional = true }
-unicase = { workspace = true }
 wasm-bindgen = { workspace = true, optional = true }
 
 [features]

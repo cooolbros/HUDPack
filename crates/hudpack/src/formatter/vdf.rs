@@ -1,7 +1,6 @@
 use std::{collections::HashSet, fmt::Write};
 
 use thiserror::Error;
-use unicase::UniCase;
 
 use crate::{
     core::de::error::SyntaxError,
@@ -18,10 +17,11 @@ pub struct ParseConfig {
 }
 
 #[derive(Debug)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify, serde::Deserialize))]
 pub enum MultilineValues {
     All,
     None,
-    Keys(HashSet<UniCase<&'static str>>),
+    Keys(HashSet<String>),
 }
 
 #[derive(Debug)]
@@ -89,7 +89,7 @@ pub fn parse(text: String, config: ParseConfig) -> Result<KeyValues, VDFSyntaxEr
                             tokeniser.allow_multiline_string = match &config.multiline_values {
                                 MultilineValues::All => true,
                                 MultilineValues::None => false,
-                                MultilineValues::Keys(keys) => keys.contains(&UniCase::new(&key.value.string)),
+                                MultilineValues::Keys(keys) => keys.iter().any(|k| k.eq_ignore_ascii_case(&key.value.string)),
                             };
 
                             match tokeniser.next_token()? {
