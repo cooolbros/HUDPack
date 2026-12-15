@@ -1,11 +1,14 @@
-use std::{iter::Peekable, str::Chars};
+use std::{iter::Peekable, ops::Range, str::Chars, sync::Arc};
+
+use enum_common_fields::EnumCommonFields;
 
 use crate::{
     core::de::error::SyntaxError,
     formatter::{Span, Text},
 };
 
-#[derive(Debug)]
+#[derive(Debug, EnumCommonFields)]
+#[common_field(range: Range<usize>)]
 pub enum FormatterToken {
     String(Span<Text>),
     OpenBrace(Span<()>),
@@ -18,18 +21,35 @@ pub enum FormatterToken {
 #[derive(Debug)]
 pub struct FormatterTokeniser<'text, E>
 where
-    E: From<SyntaxError> + From<FormatterToken>,
+    E: From<SyntaxError> + FromFormatterToken,
 {
-    pub text: &'text str,
+    pub text: Arc<String>,
     chars: Peekable<Chars<'text>>,
     pub allow_multiline_string: bool,
     index: usize,
     peeked: Option<Option<Result<FormatterToken, E>>>,
 }
 
+pub trait FromFormatterToken {
+    fn from_token(text: Arc<String>, token: FormatterToken) -> Self;
+}
+
+impl FormatterToken {
+    pub fn name(self) -> (&'static str, String) {
+        match self {
+            FormatterToken::String(span) => ("string", span.value.string),
+            FormatterToken::OpenBrace(..) => ("open brace", String::from("{")),
+            FormatterToken::CloseBrace(..) => ("close brace", String::from("}")),
+            FormatterToken::Conditional(span) => ("conditional", span.value),
+            FormatterToken::Comment(span) => ("comment", span.value),
+            FormatterToken::NewLine(..) => ("newline", String::from("\\n")),
+        }
+    }
+}
+
 impl<'text, E> Iterator for FormatterTokeniser<'text, E>
 where
-    E: From<SyntaxError> + From<FormatterToken>,
+    E: From<SyntaxError> + FromFormatterToken,
 {
     type Item = Result<FormatterToken, E>;
 
@@ -70,14 +90,18 @@ where
                         Some('"') => break,
                         Some('\\') => {
                             if self.next_char().is_none() {
-                                return Some(Err(E::from(SyntaxError::UnexpectedEOF { text: self.text.to_string() })));
+                                return Some(Err(E::from(SyntaxError::UnexpectedEOF { text: self.text.clone() })));
                             }
                         }
                         Some('\n') if !self.allow_multiline_string => {
-                            return Some(Err(E::from(SyntaxError::UnexpectedChar { text: self.text.to_string(), unexpected: '\n' })));
+                            return Some(Err(E::from(SyntaxError::UnexpectedChar {
+                                text: self.text.clone(),
+                                unexpected: '\n',
+                                range: outer_start..self.index - 1,
+                            })));
                         }
                         Some(_) => continue,
-                        None => return Some(Err(E::from(SyntaxError::UnexpectedEOF { text: self.text.to_string() }))),
+                        None => return Some(Err(E::from(SyntaxError::UnexpectedEOF { text: self.text.clone() }))),
                     }
                 }
                 let inner_end = self.index - 1;
@@ -92,9 +116,11 @@ where
                 loop {
                     match self.next_char() {
                         Some(']') => break,
-                        Some('\n') => return Some(Err(E::from(SyntaxError::UnexpectedChar { text: self.text.to_string(), unexpected: '\n' }))),
+                        Some('\n') => {
+                            return Some(Err(E::from(SyntaxError::UnexpectedChar { text: self.text.clone(), unexpected: '\n', range: start..self.index - 1 })));
+                        }
                         Some(_) => continue,
-                        None => return Some(Err(E::from(SyntaxError::UnexpectedEOF { text: self.text.to_string() }))),
+                        None => return Some(Err(E::from(SyntaxError::UnexpectedEOF { text: self.text.clone() }))),
                     }
                 }
                 let end = self.index;
@@ -132,10 +158,10 @@ where
 
 impl<'text, E> FormatterTokeniser<'text, E>
 where
-    E: From<SyntaxError> + From<FormatterToken>,
+    E: From<SyntaxError> + FromFormatterToken,
 {
-    pub fn new(text: &'text str) -> Self {
-        FormatterTokeniser { text, chars: text.chars().peekable(), allow_multiline_string: false, index: 0, peeked: None }
+    pub fn new(text: &'text Arc<String>) -> Self {
+        FormatterTokeniser { text: text.clone(), chars: text.chars().peekable(), allow_multiline_string: false, index: 0, peeked: None }
     }
 
     fn next_char(&mut self) -> Option<char> {
@@ -170,13 +196,13 @@ where
                 Err(err) => Some(Err(err)),
             }
         })
-        .ok_or(SyntaxError::UnexpectedEOF { text: self.text.to_string() })?
+        .ok_or(SyntaxError::UnexpectedEOF { text: self.text.clone() })?
     }
 
     pub fn next_string(&mut self) -> Result<Span<Text>, E> {
         match self.next_token()? {
             FormatterToken::String(span) => Ok(span),
-            token => Err(E::from(token)),
+            token => Err(E::from_token(self.text.clone(), token)),
         }
     }
 

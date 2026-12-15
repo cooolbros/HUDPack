@@ -1,12 +1,13 @@
-use std::{collections::HashSet, fmt::Write};
+use std::{collections::HashSet, fmt::Write, sync::Arc};
 
+use annotate_snippets::Group;
 use thiserror::Error;
 
 use crate::{
     core::de::error::SyntaxError,
     formatter::{
         EOL, Indentation, Node, Quotes, Span, Text, quote,
-        tokeniser::{FormatterToken, FormatterTokeniser},
+        tokeniser::{FormatterToken, FormatterTokeniser, FromFormatterToken},
     },
 };
 
@@ -53,22 +54,32 @@ pub enum Value {
 #[derive(Debug, Error)]
 #[error(transparent)]
 pub enum VDFSyntaxError {
-    SyntaxError(SyntaxError),
+    SyntaxError(#[from] SyntaxError),
+
     #[error("Unexpected token: {token:?}")]
     UnexpectedToken {
+        text: Arc<String>,
         token: FormatterToken,
     },
 }
 
-impl From<SyntaxError> for VDFSyntaxError {
-    fn from(value: SyntaxError) -> Self {
-        VDFSyntaxError::SyntaxError(value)
+impl FromFormatterToken for VDFSyntaxError {
+    fn from_token(text: Arc<String>, token: FormatterToken) -> Self {
+        VDFSyntaxError::UnexpectedToken { text, token }
     }
 }
 
-impl From<FormatterToken> for VDFSyntaxError {
-    fn from(value: FormatterToken) -> Self {
-        VDFSyntaxError::UnexpectedToken { token: value }
+impl<'a> VDFSyntaxError {
+    pub fn report(self, path: String) -> Group<'a> {
+        match self {
+            VDFSyntaxError::SyntaxError(syntax_error) => syntax_error.report(path),
+            VDFSyntaxError::UnexpectedToken { text, token } => {
+                let start = token.range().start;
+                let (name, content) = token.name();
+                let end = start + content.len();
+                SyntaxError::render(path, &text, start..end, format!("Unexpected {} '{}'", name, content))
+            }
+        }
     }
 }
 
@@ -107,7 +118,7 @@ pub fn parse(text: String, config: ParseConfig) -> Result<KeyValues, VDFSyntaxEr
                                     comment = None;
                                 }
                                 FormatterToken::CloseBrace(span) => {
-                                    return Err(VDFSyntaxError::UnexpectedToken { token: FormatterToken::CloseBrace(span) });
+                                    return Err(VDFSyntaxError::UnexpectedToken { text: tokeniser.text.clone(), token: FormatterToken::CloseBrace(span) });
                                 }
                                 FormatterToken::Conditional(span) => {
                                     conditional = Some(span.value);
@@ -127,11 +138,11 @@ pub fn parse(text: String, config: ParseConfig) -> Result<KeyValues, VDFSyntaxEr
                                                 FormatterToken::OpenBrace(..) => {
                                                     value = Value::KeyValues(parse_object(tokeniser, config, true)?);
                                                 }
-                                                token => return Err(VDFSyntaxError::UnexpectedToken { token }),
+                                                token => return Err(VDFSyntaxError::UnexpectedToken { text: tokeniser.text.clone(), token }),
                                             }
                                         }
                                         FormatterToken::NewLine(..) => unreachable!(),
-                                        token => return Err(VDFSyntaxError::UnexpectedToken { token }),
+                                        token => return Err(VDFSyntaxError::UnexpectedToken { text: tokeniser.text.clone(), token }),
                                     }
                                 }
                                 FormatterToken::Comment(span) => {
@@ -141,7 +152,7 @@ pub fn parse(text: String, config: ParseConfig) -> Result<KeyValues, VDFSyntaxEr
                                             value = Value::KeyValues(parse_object(tokeniser, config, true)?);
                                             conditional = None;
                                         }
-                                        token => return Err(VDFSyntaxError::UnexpectedToken { token }),
+                                        token => return Err(VDFSyntaxError::UnexpectedToken { text: tokeniser.text.clone(), token }),
                                     }
                                 }
                                 FormatterToken::NewLine(..) => unreachable!(),
@@ -154,12 +165,12 @@ pub fn parse(text: String, config: ParseConfig) -> Result<KeyValues, VDFSyntaxEr
                             nodes.push(Node::Comment(comment.value));
                         }
                         FormatterToken::NewLine(..) => continue,
-                        token => return Err(VDFSyntaxError::UnexpectedToken { token }),
+                        token => return Err(VDFSyntaxError::UnexpectedToken { text: tokeniser.text.clone(), token }),
                     }
                 }
                 None => {
                     if is_object {
-                        return Err(VDFSyntaxError::SyntaxError(SyntaxError::UnexpectedEOF { text: tokeniser.text.to_string() }));
+                        return Err(VDFSyntaxError::SyntaxError(SyntaxError::UnexpectedEOF { text: tokeniser.text.clone() }));
                     } else {
                         break;
                     }
@@ -170,6 +181,7 @@ pub fn parse(text: String, config: ParseConfig) -> Result<KeyValues, VDFSyntaxEr
         Ok(KeyValues(nodes))
     }
 
+    let text = Arc::new(text);
     let mut tokeniser = FormatterTokeniser::<VDFSyntaxError>::new(&text);
     parse_object(&mut tokeniser, &config, false)
 }

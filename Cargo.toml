@@ -6,6 +6,7 @@ members = ["crates/*"]
 opt-level = 3
 
 [workspace.dependencies]
+annotate-snippets = "0.12.18"
 derive_more = { version = "2.1.1", features = ["as_ref", "display"] }
 enum_common_fields = "0.8.0"
 regex = "1.13.2"

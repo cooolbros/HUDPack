@@ -1,10 +1,14 @@
 use std::fmt::Write;
 use std::num::ParseFloatError;
+use std::ops::Range;
+use std::sync::Arc;
 
+use annotate_snippets::Group;
 use derive_more::AsRef;
 use enum_common_fields::EnumCommonFields;
 use thiserror::Error;
 
+use crate::formatter::tokeniser::FromFormatterToken;
 use crate::formatter::{Quotes, Span, Text, quote};
 use crate::{
     core::de::error::SyntaxError,
@@ -90,28 +94,51 @@ pub enum Interpolator {
 #[derive(Debug, Error)]
 #[error(transparent)]
 pub enum HUDAnimationsSyntaxError {
-    SyntaxError(SyntaxError),
+    SyntaxError(#[from] SyntaxError),
+
     #[error("Unexpected token: {token:?}")]
     UnexpectedToken {
+        text: Arc<String>,
         token: FormatterToken,
     },
-    ParseFloatError(#[from] ParseFloatError),
+
+    #[error("Invalid float: {string}")]
+    ParseFloatError {
+        text: Arc<String>,
+        string: String,
+        range: Range<usize>,
+        error: ParseFloatError,
+    },
 
     #[error("Invalid bit: {string}")]
     ParseBitError {
+        text: Arc<String>,
         string: String,
+        range: Range<usize>,
     },
 }
 
-impl From<SyntaxError> for HUDAnimationsSyntaxError {
-    fn from(value: SyntaxError) -> Self {
-        HUDAnimationsSyntaxError::SyntaxError(value)
+impl FromFormatterToken for HUDAnimationsSyntaxError {
+    fn from_token(text: Arc<String>, token: FormatterToken) -> Self {
+        HUDAnimationsSyntaxError::UnexpectedToken { text, token }
     }
 }
 
-impl From<FormatterToken> for HUDAnimationsSyntaxError {
-    fn from(value: FormatterToken) -> Self {
-        HUDAnimationsSyntaxError::UnexpectedToken { token: value }
+impl<'a> HUDAnimationsSyntaxError {
+    pub fn report(self, path: String) -> Group<'a> {
+        match self {
+            HUDAnimationsSyntaxError::SyntaxError(syntax_error) => syntax_error.report(path),
+            HUDAnimationsSyntaxError::UnexpectedToken { text, token } => {
+                let start = token.range().start;
+                let (name, content) = token.name();
+                let end = start + content.len();
+                SyntaxError::render(path, &text, start..end, format!("Unexpected {} '{}'", name, content))
+            }
+            HUDAnimationsSyntaxError::ParseFloatError { text, string, range, error: _error } => {
+                SyntaxError::render(path, &text, range, format!("Invalid float: {}", string))
+            }
+            HUDAnimationsSyntaxError::ParseBitError { text, string, range } => SyntaxError::render(path, &text, range, format!("Invalid bit: {}", string)),
+        }
     }
 }
 
@@ -133,18 +160,21 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
             }
         }
 
-        span.value.string.parse::<f32>()?;
-        Ok(Span { value: Float(span.value), range: span.range })
+        match span.value.string.parse::<f32>() {
+            Ok(_) => Ok(Span { value: Float(span.value), range: span.range }),
+            Err(error) => Err(HUDAnimationsSyntaxError::ParseFloatError { text: tokeniser.text.clone(), string: span.value.string, range: span.range, error }),
+        }
     }
 
     fn next_bit<'text>(tokeniser: &mut FormatterTokeniser<'text, HUDAnimationsSyntaxError>) -> Result<Span<Bit>, HUDAnimationsSyntaxError> {
         let span = tokeniser.next_string()?;
         match span.value.string.as_str() {
             "0" | "1" => Ok(Span { value: Bit(span.value), range: span.range }),
-            _ => Err(HUDAnimationsSyntaxError::ParseBitError { string: span.value.string }),
+            _ => Err(HUDAnimationsSyntaxError::ParseBitError { text: tokeniser.text.clone(), string: span.value.string, range: span.range }),
         }
     }
 
+    let text = Arc::new(text);
     let mut tokeniser = FormatterTokeniser::<HUDAnimationsSyntaxError>::new(&text);
     let mut nodes: Vec<Node<Event>> = Vec::new();
 
@@ -163,7 +193,7 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                 // '{'
                 let open_brace = tokeniser.next_token()?;
                 if !matches!(open_brace, FormatterToken::OpenBrace(..)) {
-                    return Err(HUDAnimationsSyntaxError::UnexpectedToken { token: open_brace });
+                    return Err(HUDAnimationsSyntaxError::UnexpectedToken { text: tokeniser.text, token: open_brace });
                 }
 
                 let mut animations: Vec<Node<Animation>> = Vec::new();
@@ -320,7 +350,7 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                                         comment: tokeniser.comment(false),
                                     }
                                 }
-                                _ => return Err(HUDAnimationsSyntaxError::UnexpectedToken { token: FormatterToken::String(command) }),
+                                _ => return Err(HUDAnimationsSyntaxError::UnexpectedToken { text: tokeniser.text, token: FormatterToken::String(command) }),
                             }));
                         }
                         FormatterToken::Comment(comment) => {
@@ -328,7 +358,7 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                         }
                         FormatterToken::NewLine(..) => continue,
                         FormatterToken::CloseBrace(..) => break,
-                        token => return Err(HUDAnimationsSyntaxError::UnexpectedToken { token }),
+                        token => return Err(HUDAnimationsSyntaxError::UnexpectedToken { text: tokeniser.text, token }),
                     }
                 }
 
@@ -338,7 +368,7 @@ pub fn parse(text: String) -> Result<HUDAnimations, HUDAnimationsSyntaxError> {
                 nodes.push(Node::Comment(comment.value));
             }
             FormatterToken::NewLine(..) => continue,
-            token => return Err(HUDAnimationsSyntaxError::UnexpectedToken { token }),
+            token => return Err(HUDAnimationsSyntaxError::UnexpectedToken { text: tokeniser.text, token }),
         }
     }
 
